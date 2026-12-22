@@ -99,6 +99,7 @@ export async function handler(event) {
   }
 
   if (!apiKey) {
+    console.error('Missing GEMINI_API_KEY in environment');
     return {
       statusCode: 200,
       headers,
@@ -108,6 +109,7 @@ export async function handler(event) {
       }),
     };
   }
+
 
   const { dateStr, fullLabel } = getPotosiNowLabel();
   const systemInstruction = `Eres el asistente virtual oficial de "Barbería El Filo Imperial" en Potosí, Bolivia (Calle Hoyos #142, Centro Histórico).
@@ -180,6 +182,8 @@ REGLAS:
     });
 
     if (!firstRes.ok) {
+      const errText = await firstRes.text();
+      console.error('Gemini firstRes error:', firstRes.status, 'Model:', model, 'Body:', errText);
       return {
         statusCode: 200,
         headers,
@@ -189,6 +193,7 @@ REGLAS:
         }),
       };
     }
+
 
     const firstJson = await firstRes.json();
     const firstParts = firstJson?.candidates?.[0]?.content?.parts || [];
@@ -213,8 +218,8 @@ REGLAS:
       const availableSlots =
         availability?.ok && !availability?.data?.cerrado
           ? (availability.data.bloques || [])
-              .filter((b) => b.disponible)
-              .map((b) => b.hora_inicio)
+            .filter((b) => b.disponible)
+            .map((b) => b.hora_inicio)
           : [];
 
       suggestedAction = {
@@ -290,7 +295,8 @@ REGLAS:
           : ['Ver precios', '¿Hay hora hoy?', 'Gestionar mi cita'],
       }),
     };
-  } catch {
+  } catch (err) {
+    console.error('Chat handler exception:', err);
     return {
       statusCode: 200,
       headers,
