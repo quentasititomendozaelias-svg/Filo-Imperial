@@ -49,6 +49,46 @@ async function fetchAvailability(fecha, servicioSlug) {
   return res.json();
 }
 
+async function callGeminiWithRetry(apiKey, primaryModel, payload) {
+  const modelsToTry = [primaryModel, 'gemini-3.5-flash-lite'].filter(
+    (m, i, arr) => m && arr.indexOf(m) === i
+  );
+  const delays = [600, 1200];
+
+  for (const currentModel of modelsToTry) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent?key=${encodeURIComponent(
+      apiKey
+    )}`;
+
+    for (let attempt = 0; attempt <= delays.length; attempt++) {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      if (res.ok) return { res, model: currentModel };
+
+      // Si es pico temporal (503 o 429) y quedan reintentos, espera y vuelve a intentar
+      if ((res.status === 503 || res.status === 429) && attempt < delays.length) {
+        await new Promise((r) => setTimeout(r, delays[attempt]));
+        continue;
+      }
+
+      // Si sigue fallando, pasa al siguiente modelo de respaldo
+      if (
+        currentModel !== modelsToTry[modelsToTry.length - 1] &&
+        (res.status === 503 || res.status === 429 || res.status === 404)
+      ) {
+        console.warn(`Modelo ${currentModel} devolvió ${res.status}, probando respaldo...`);
+        break;
+      }
+
+      return { res, model: currentModel };
+    }
+  }
+}
+
 export async function handler(event) {
   const headers = {
     'Content-Type': 'application/json',
@@ -110,7 +150,6 @@ export async function handler(event) {
     };
   }
 
-
   const { dateStr, fullLabel } = getPotosiNowLabel();
   const systemInstruction = `Eres el asistente virtual oficial de "Barbería El Filo Imperial" en Potosí, Bolivia (Calle Hoyos #142, Centro Histórico).
 Fecha y hora actual en Potosí (America/La_Paz, UTC-4): ${fullLabel} (${dateStr}).
@@ -165,25 +204,17 @@ REGLAS:
     },
   ];
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-    apiKey
-  )}`;
-
   try {
-    const firstRes = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-        contents,
-        tools,
-        generationConfig: { temperature: 0.4, maxOutputTokens: 450 },
-      }),
+    const { res: firstRes, model: usedModel } = await callGeminiWithRetry(apiKey, model, {
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents,
+      tools,
+      generationConfig: { temperature: 0.4, maxOutputTokens: 450 },
     });
 
     if (!firstRes.ok) {
       const errText = await firstRes.text();
-      console.error('Gemini firstRes error:', firstRes.status, 'Model:', model, 'Body:', errText);
+      console.error('Gemini firstRes error:', firstRes.status, 'Model:', usedModel, 'Body:', errText);
       return {
         statusCode: 200,
         headers,
@@ -193,7 +224,6 @@ REGLAS:
         }),
       };
     }
-
 
     const firstJson = await firstRes.json();
     const firstParts = firstJson?.candidates?.[0]?.content?.parts || [];
@@ -246,14 +276,10 @@ REGLAS:
         },
       ];
 
-      const secondRes = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: secondContents,
-          generationConfig: { temperature: 0.4, maxOutputTokens: 450 },
-        }),
+      const { res: secondRes } = await callGeminiWithRetry(apiKey, usedModel, {
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        contents: secondContents,
+        generationConfig: { temperature: 0.4, maxOutputTokens: 450 },
       });
 
       if (secondRes.ok) {
