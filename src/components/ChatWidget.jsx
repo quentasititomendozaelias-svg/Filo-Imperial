@@ -81,7 +81,7 @@ export default function ChatWidget({ selectedServicioSlug, onSuggestedBooking })
   };
 
   return (
-    <div className="fixed bottom-4 right-4 z-50">
+    <div className="fixed bottom-16 right-4 z-50">
       {open ? (
         <div className="flex h-[500px] max-h-[82vh] w-[calc(100vw-2rem)] max-w-[360px] flex-col overflow-hidden rounded-2xl border border-laton/50 bg-acero shadow-2xl">
           <div className="flex items-center justify-between border-b border-laton/20 bg-carbon px-4 py-3">
@@ -106,11 +106,10 @@ export default function ChatWidget({ selectedServicioSlug, onSuggestedBooking })
             {messages.map((msg, idx) => (
               <div key={idx} className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}>
                 <div
-                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 leading-relaxed ${
-                    msg.role === 'user'
+                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 leading-relaxed ${msg.role === 'user'
                       ? 'bg-azul text-pergamino'
                       : 'border border-pergamino/10 bg-carbon text-pergamino/90'
-                  }`}
+                    }`}
                 >
                   {msg.content}
                 </div>
